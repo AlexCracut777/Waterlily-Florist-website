@@ -89,7 +89,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 /* ---------- Film (scroll-driven video) ---------- */
 .film{position:relative;height:1460vh;background:var(--pond-deep)}
 .film .stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;color:var(--on-pond)}
-.screen{position:absolute;inset:0;background:#2A3A33}
+.screen{position:absolute;inset:0;background:#2A3A33 url(video/poster-hero.jpg) center/cover no-repeat}
 .clip{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
 .clip.on{opacity:1}
 .scrim{position:absolute;inset:0;pointer-events:none;
@@ -342,8 +342,8 @@ footer .credit{width:100%;border-top:1px solid rgba(255,255,255,.1);padding-top:
   <div class="stage">
     <div class="screen" aria-hidden="true">
       <video class="clip on" muted playsinline preload="auto" poster="video/poster-hero.jpg"></video>
-      <video class="clip" muted playsinline preload="auto"></video>
-      <video class="clip" muted playsinline preload="auto"></video>
+      <video class="clip" muted playsinline preload="auto" poster="video/poster-wedding.jpg"></video>
+      <video class="clip" muted playsinline preload="auto" poster="video/poster-wreath.jpg"></video>
       <div class="scrim"></div>
     </div>
     <div class="film-text wrap">
@@ -835,12 +835,19 @@ const bounds=[]; CH.reduce((acc,c)=>{ bounds.push(acc); return acc+c.len/TOTAL; 
 film.style.height=(TOTAL*100+100)+'vh';
 const small=matchMedia('(max-width: 900px)').matches || (navigator.connection && navigator.connection.saveData);
 const suffix=small?'-720.mp4':'-1080.mp4';
-clips[0].src=CH[0].src+suffix;
+/* iPhone/iPad browsers (Safari and Chrome both use WebKit) won't decode frames until a video
+   has played once, so each clip is briefly played and paused to "prime" it. If that is blocked
+   (e.g. Low Power Mode), the chapter's poster still shows. */
+const primed=new Set();
+function prime(v){ if(primed.has(v)||!v.src) return; const p=v.play(); if(p&&p.then) p.then(()=>{ v.pause(); primed.add(v); }).catch(()=>{}); else { v.pause(); primed.add(v); } }
+function setSrc(v,src){ v.src=src; v.load(); prime(v); }
+['touchstart','pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>clips.forEach(prime),{passive:true}));
+setSrc(clips[0],CH[0].src+suffix);
 let restLoaded=false;
-function loadRest(){ if(restLoaded) return; restLoaded=true; for(let i=1;i<clips.length;i++) clips[i].src=CH[i].src+suffix; }
-clips[0].addEventListener('loadeddata',()=>setTimeout(loadRest,300),{once:true});
+function loadRest(){ if(restLoaded) return; restLoaded=true; for(let i=1;i<clips.length;i++) setSrc(clips[i],CH[i].src+suffix); }
+clips[0].addEventListener('loadedmetadata',()=>setTimeout(loadRest,300),{once:true});
 setTimeout(loadRest,3000);
-clips.forEach(v=>v.addEventListener('loadeddata',()=>v.pause()));
+clips.forEach(v=>{ v.addEventListener('loadeddata',()=>{ if(primed.has(v)) v.pause(); }); v.addEventListener('playing',()=>{ v.pause(); primed.add(v); }); });
 
 // chapter rail
 $('#chapters').innerHTML=CH.map((c,i)=>`<li><button type="button" data-i="${i}">${c.name}<i><b></b></i></button></li>`).join('');
@@ -859,7 +866,7 @@ function renderFilm(p){
   let i=CH.length-1; for(let k=0;k<CH.length;k++){ if(p<bounds[k+1]){ i=k; break; } }
   const local=clamp((p-bounds[i])/(bounds[i+1]-bounds[i]));
   seek(clips[i], mapTime(CH[i].map, local));
-  if(i!==shown && clips[i].readyState>=2){ clips[shown].classList.remove('on'); clips[i].classList.add('on'); shown=i; }
+  if(i!==shown){ clips[shown].classList.remove('on'); clips[i].classList.add('on'); shown=i; }
   beatData.forEach(d=>{
     const fin = d.first ? 1 : smooth((p-d.a)/d.f);
     const fout = d.last ? 1 : 1-smooth((p-(d.b-d.f))/d.f);
